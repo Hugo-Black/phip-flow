@@ -18,6 +18,11 @@ assert "sample_id" not in sample_table.columns, "Cannot include a column named '
 sample_table["sample_id"] = list(range(len(sample_table)))
 sample_table.set_index("sample_id", inplace=True)
 
+# Ensure fastq_r2_filepath column exists (empty string if not provided)
+if "fastq_r2_filepath" not in sample_table.columns:
+    sample_table["fastq_r2_filepath"] = ""
+sample_table["fastq_r2_filepath"] = sample_table["fastq_r2_filepath"].fillna("")
+
 # If Z-score fitting is turned on
 if args.run_zscore_fit_predict == "true":
     # There must be a column: control_status

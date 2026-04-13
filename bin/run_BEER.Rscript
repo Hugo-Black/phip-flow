@@ -3,6 +3,10 @@
 library(beer)
 library(PhIPData)
 library(dplyr)
+library(BiocParallel)
+
+# Force serial execution to avoid OOM from forked workers on large peptide tables
+register(SerialParam())
 
 # input from the edgeR process
 edgeR_out = readRDS("PhIPData.rds")

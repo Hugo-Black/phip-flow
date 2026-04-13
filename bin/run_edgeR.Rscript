@@ -3,6 +3,10 @@
 library(beer)
 library(PhIPData)
 library(dplyr)
+library(BiocParallel)
+
+# Force serial execution to avoid OOM from forked workers on large peptide tables
+register(SerialParam())
 
 edgeR_threshold = as.double(commandArgs(trailingOnly=TRUE)[1])
 

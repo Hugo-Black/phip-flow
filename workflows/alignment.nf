@@ -61,7 +61,7 @@ process generate_index {
 process short_read_alignment {
     label 'alignment_tool'
     input:
-    tuple val(sample_id), path(index), path(respective_replicate_path)
+    tuple val(sample_id), path(index), path(respective_replicate_path), path(r2_path)
     output:
     tuple val(sample_id), path("${sample_id}.sam")
     shell:
@@ -135,15 +135,20 @@ workflow ALIGN {
 
         validate_sample_table.out
             .splitCsv(header:true )
-            .map{ row -> 
+            .map{ row ->
+                def r2 = row.fastq_r2_filepath?.trim()
+                def r2_file = (r2 && r2 != "" && r2 != "NA")
+                    ? file("$params.reads_prefix/$r2", checkIfExists:true)
+                    : file("NO_R2")
                 tuple(
                     "peptide_ref",
                     row.sample_id,
                     file(
                         "$params.reads_prefix/$row.fastq_filepath",
                         checkIfExists:true
-                    )
-                ) 
+                    ),
+                    r2_file
+                )
             }
             .set { samples_ch }
 
@@ -154,7 +159,8 @@ workflow ALIGN {
                     tuple(
                         sample[1],          // sample_id
                         file(ref[1]),       // index files
-                        file(sample[2]),    // sample path
+                        file(sample[2]),    // R1 path
+                        sample[3],          // R2 path (or NO_R2)
                     )
                 }
         ) | (sam_to_counts & sam_to_stats)
