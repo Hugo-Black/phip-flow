@@ -27,9 +27,12 @@ PEPTIDE_LENGTH=!{params.oligo_tile_length}
 CPUS=!{task.cpus}
 MM=!{params.n_mismatches}
 OP_ARGS="!{params.bowtie_optional_args}"
+TRIM5=!{params.trim5}
 
-if [ ${PEPTIDE_LENGTH} -lt ${READ_LENGTH} ]; then
-    let TRIM3=${READ_LENGTH}-${PEPTIDE_LENGTH}
+# After 5'-adapter trimming the effective read length shrinks by TRIM5
+EFFECTIVE_READ_LENGTH=$(( READ_LENGTH - TRIM5 ))
+if [ ${PEPTIDE_LENGTH} -lt ${EFFECTIVE_READ_LENGTH} ]; then
+    let TRIM3=${EFFECTIVE_READ_LENGTH}-${PEPTIDE_LENGTH}
 else
     TRIM3=0
 fi
@@ -40,6 +43,7 @@ if [ -f "$FASTQ_R2" ] && [ "$FASTQ_R2" != "NO_R2" ]; then
     # Paired-end alignment
     echo "Running paired-end alignment for !{sample_id}"
     bowtie \
+      --trim5 $TRIM5 \
       --trim3 $TRIM3 \
       --threads $CPUS \
       -n $MM \
@@ -52,6 +56,7 @@ if [ -f "$FASTQ_R2" ] && [ "$FASTQ_R2" != "NO_R2" ]; then
 else
     # Single-end alignment (original behaviour)
     $STREAM_FILE_CMD $FASTQ_R1 | bowtie \
+      --trim5 $TRIM5 \
       --trim3 $TRIM3 \
       --threads $CPUS \
       -n $MM \

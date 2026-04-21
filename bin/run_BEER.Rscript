@@ -11,6 +11,30 @@ register(SerialParam())
 # input from the edgeR process
 edgeR_out = readRDS("PhIPData.rds")
 
+# ── Filter low-library samples before brew() ───────────────────────────────
+# BEER's internal filterByExpr / CPM-based peptide selection crashes with
+# `logical subscript contains NAs` when a sample's lib_size is too small to
+# produce a finite dispersion/offset. Any survivor below this threshold still
+# can't be meaningfully scored (1194 peptides, <500 reads = <0.5 reads/peptide
+# on average). Drop them here; re-expand the output to the full sample shape
+# at write.csv time so append_assay_csvs_to_xarray downstream still sees the
+# expected (n_peptides, n_full_samples) matrix.
+MIN_LIB_SIZE <- 500L
+original_samples <- colnames(edgeR_out)
+lib_sizes <- colSums(assay(edgeR_out, "counts"))
+low_lib_mask <- lib_sizes < MIN_LIB_SIZE
+if (any(low_lib_mask)) {
+    dropped <- original_samples[low_lib_mask]
+    message(sprintf("[run_BEER] dropping %d sample(s) with lib_size < %d: %s",
+                    length(dropped), MIN_LIB_SIZE,
+                    paste(dropped, collapse = ", ")))
+    keep_samples <- original_samples[!low_lib_mask]
+    edgeR_out <- edgeR_out[, keep_samples]
+} else {
+    message(sprintf("[run_BEER] no samples with lib_size < %d", MIN_LIB_SIZE))
+}
+# ────────────────────────────────────────────────────────────────────────────
+
 # For more on running BEER
 # see http://www.bioconductor.org/packages/release/bioc/html/beer.html
 
@@ -18,10 +42,10 @@ edgeR_out = readRDS("PhIPData.rds")
 ### NULL indicates that the output should not be stored.
 print("Setting up BEER")
 assay_locations <- c(
-  phi = "beer_fc_marg", 
-  phi_Z = "beer_fc_cond", 
-  Z = "beer_prob", 
-  c = "sampleInfo", 
+  phi = "beer_fc_marg",
+  phi_Z = "beer_fc_cond",
+  Z = "beer_prob",
+  c = "sampleInfo",
   pi = "sampleInfo"
 )
 
@@ -45,7 +69,29 @@ are_se <- was_run & is.na(assay(beer_out, "beer_prob"))
 print("Rerunning BEER")
 assay(beer_out, "beer_hits") <- assay(beer_out, "beer_prob") > 0.5 | are_se
 
-write.csv(assays(beer_out)$beer_prob, file="beer_prob.csv")
-write.csv(assays(beer_out)$beer_hits, file="beer_hits.csv")
+# ── Re-expand BEER output to full original sample set ─────────────────────
+# append_assay_csvs_to_xarray downstream requires shape == ds.counts.shape.
+# Any low-lib samples dropped above must be re-inserted at their original
+# column positions with NA (numeric) or FALSE (logical) fill.
+expand_to_full_samples <- function(mat, full_samples, fill = NA) {
+    if (ncol(mat) == length(full_samples)) {
+        return(mat[, full_samples, drop = FALSE])
+    }
+    out <- matrix(fill,
+                  nrow = nrow(mat),
+                  ncol = length(full_samples),
+                  dimnames = list(rownames(mat), full_samples))
+    out[, colnames(mat)] <- mat
+    return(out)
+}
+
+prob_full <- expand_to_full_samples(
+    assays(beer_out)$beer_prob, original_samples, fill = NA)
+hits_full <- expand_to_full_samples(
+    assay(beer_out, "beer_hits"), original_samples, fill = FALSE)
+
+write.csv(prob_full, file = "beer_prob.csv")
+write.csv(hits_full, file = "beer_hits.csv")
+# ────────────────────────────────────────────────────────────────────────────
 
 saveRDS(edgeR_out, "PhIPData.rds")
